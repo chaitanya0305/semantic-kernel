@@ -390,15 +390,9 @@ class RedisCollection(
             else:
                 query.set_filter(filter)
         query.paging(offset=options.skip, num=options.top + options.skip)
-        query.sort_by(
-            query.DISTANCE_ID,
-            asc=(vector_field.distance_function)
-            in [
-                DistanceFunction.COSINE_SIMILARITY,
-                DistanceFunction.DOT_PROD,
-                DistanceFunction.DEFAULT,
-            ],
-        )
+        # Redis returns a distance for every supported metric (COSINE: 1 - cosine similarity,
+        # IP: 1 - inner product, L2: squared Euclidean distance), so the closest match is always the lowest value.
+        query.sort_by(query.DISTANCE_ID, asc=True)
         return self._add_return_fields(query, options.include_vectors)
 
     @override

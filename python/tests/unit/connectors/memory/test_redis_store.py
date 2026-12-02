@@ -14,7 +14,12 @@ from semantic_kernel.connectors.redis import (
     RedisJsonCollection,
     RedisStore,
 )
-from semantic_kernel.data.vector import VectorSearchOptions, VectorStoreCollectionDefinition, VectorStoreField
+from semantic_kernel.data.vector import (
+    DistanceFunction,
+    VectorSearchOptions,
+    VectorStoreCollectionDefinition,
+    VectorStoreField,
+)
 from semantic_kernel.exceptions import VectorStoreInitializationException, VectorStoreOperationException
 
 BASE_PATH = "redis.asyncio.client.Redis"
@@ -402,6 +407,33 @@ def test_search_returns_storage_names(aliased_collection, include_vectors):
 
     expected = {"vector_distance", "id", "doc_content"} | ({"doc_vector"} if include_vectors else set())
     assert set(query._return_fields) == expected
+
+
+@mark.parametrize("collection_class", [RedisHashsetCollection, RedisJsonCollection])
+@mark.parametrize(
+    "distance_function",
+    [DistanceFunction.COSINE_SIMILARITY, DistanceFunction.DOT_PROD, DistanceFunction.EUCLIDEAN_DISTANCE],
+)
+def test_search_sorts_closest_first(redis_unit_test_env, collection_class, distance_function):
+    # Redis returns a distance for COSINE, IP and L2, so the closest match is always the lowest value.
+    collection = collection_class(
+        record_type=dict,
+        collection_name="test",
+        definition=VectorStoreCollectionDefinition(
+            fields=[
+                VectorStoreField("key", name="id", type="str"),
+                VectorStoreField(
+                    "vector", name="vector", dimensions=3, type="float", distance_function=distance_function
+                ),
+            ]
+        ),
+        env_file_path="test.env",
+    )
+    query = collection._construct_vector_query([1.0, 2.0, 3.0], VectorSearchOptions(top=2, skip=2))
+
+    args = query.query.get_args()
+    sort_index = args.index("SORTBY")
+    assert args[sort_index : sort_index + 3] == ["SORTBY", "vector_distance", "ASC"]
 
 
 @mark.parametrize("aliased_collection", [RedisHashsetCollection], indirect=True)
